@@ -1521,7 +1521,20 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 	var alog []int
 	var partidx int
 	var multires []byte
-	var queryIndexes []int
+	var indexes []int
+	var unindexed bool
+	addIndex := func(raw string) {
+		if unindexed {
+			return
+		}
+		index, ok := rawIndex(c.json, raw)
+		if !ok {
+			unindexed = true
+			indexes = nil
+			return
+		}
+		indexes = append(indexes, index)
+	}
 	rp := parseArrayPath(path)
 	if !rp.arrch {
 		n, ok := parseUint(rp.part)
@@ -1541,10 +1554,6 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 				multires = append(multires, '[')
 			}
 		}
-		var tmp parseContext
-		tmp.value = qval
-		fillIndex(c.json, &tmp)
-		parentIndex := tmp.value.Index
 		var res Result
 		if qval.Type == JSON {
 			res = qval.Get(rp.query.path)
@@ -1562,6 +1571,9 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 					c.pipe = right
 					c.piped = true
 				}
+				if !rp.query.all {
+					qval.Index, _ = rawIndex(c.json, qval.Raw)
+				}
 				res = qval.Get(rp.path)
 			} else {
 				res = qval
@@ -1576,7 +1588,7 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 						multires = append(multires, ',')
 					}
 					multires = append(multires, raw...)
-					queryIndexes = append(queryIndexes, res.Index+parentIndex)
+					addIndex(raw)
 				}
 			} else {
 				c.value = res
@@ -1741,9 +1753,7 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 							c.pipe = right
 							c.piped = true
 						}
-						var indexes []int
 						var jsons []byte
-						var nested bool
 						jsons = append(jsons, '[')
 						for j, k := 0, 0; j < len(alog); j++ {
 							idx := alog[j]
@@ -1758,18 +1768,17 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 							if idx < len(c.json) && c.json[idx] != ']' {
 								_, r0, ok := parseAny(c.json, idx, true, false)
 								if ok {
-									r1 := r0.Get(rp.alogkey)
+									r1 := Get(r0.Raw, rp.alogkey)
 									if r1.Exists() {
 										if k > 0 {
 											jsons = append(jsons, ',')
 										}
-										nested = nested || len(r1.Indexes) > 0
 										raw := r1.Raw
 										if len(raw) == 0 {
 											raw = r1.String()
 										}
 										jsons = append(jsons, []byte(raw)...)
-										indexes = append(indexes, r1.Index)
+										addIndex(raw)
 										k++
 									}
 								}
@@ -1779,10 +1788,6 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 						c.value.Type = JSON
 						c.value.Raw = string(jsons)
 						c.value.Indexes = indexes
-						if nested || rp.alogkey == "#" {
-							c.value.Index = 0
-							c.value.Indexes = nil
-						}
 						return i + 1, true
 					}
 					if rp.alogok {
@@ -1800,7 +1805,7 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 						c.value = Result{
 							Raw:     string(append(multires, ']')),
 							Type:    JSON,
-							Indexes: queryIndexes,
+							Indexes: indexes,
 						}
 					} else if rp.query.all {
 						c.value = Result{
@@ -3416,13 +3421,21 @@ func getBytes(json []byte, path string) Result {
 // used instead.
 func fillIndex(json string, c *parseContext) {
 	if len(c.value.Raw) > 0 && !c.calcd {
-		jhdr := *(*stringHeader)(unsafe.Pointer(&json))
-		rhdr := *(*stringHeader)(unsafe.Pointer(&(c.value.Raw)))
-		c.value.Index = int(uintptr(rhdr.data) - uintptr(jhdr.data))
-		if c.value.Index < 0 || c.value.Index >= len(json) {
-			c.value.Index = 0
-		}
+		c.value.Index, _ = rawIndex(json, c.value.Raw)
 	}
+}
+
+func rawIndex(json, raw string) (int, bool) {
+	if len(raw) == 0 {
+		return 0, false
+	}
+	jhdr := *(*stringHeader)(unsafe.Pointer(&json))
+	rhdr := *(*stringHeader)(unsafe.Pointer(&raw))
+	i := int(uintptr(rhdr.data) - uintptr(jhdr.data))
+	if i < 0 || i > len(json)-len(raw) {
+		return 0, false
+	}
+	return i, true
 }
 
 func stringBytes(s string) []byte {
