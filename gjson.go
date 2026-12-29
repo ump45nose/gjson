@@ -1832,9 +1832,8 @@ func splitPossiblePipe(path string) (left, right string, ok bool) {
 	}
 
 	if len(path) > 0 && path[0] == '{' {
-		squashed := squash(path[1:])
-		if len(squashed) < len(path)-1 {
-			squashed = path[:len(squashed)+1]
+		squashed := squash(path)
+		if len(squashed) < len(path) {
 			remain := path[len(squashed):]
 			if remain[0] == '|' {
 				return squashed, remain[1:], true

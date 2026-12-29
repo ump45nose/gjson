@@ -2939,6 +2939,14 @@ func objLongKey(n int) string {
 	return `{"` + strings.Repeat("a", n) + `":"v"}`
 }
 
+func TestQuotedMultipathPipe(t *testing.T) {
+	json := `{"friends":[{"first":"Dale"},{"first":"Roger"},{"first":"Jane"}]}`
+	r := Get(json, `friends.#.{"first_name":first}|@reverse`)
+	assert(t, r.Raw == `[{"first_name":"Jane"},{"first_name":"Roger"},{"first_name":"Dale"}]`)
+	r = Get(json, `friends.#.{"first_name":first}|1`)
+	assert(t, r.Raw == `{"first_name":"Roger"}`)
+}
+
 func TestMatchComplexity(t *testing.T) {
 	testUnit := func(n int, dur time.Duration) {
 		q := "*a*b*a*a*a*a*a*a*a*a*b*a"
